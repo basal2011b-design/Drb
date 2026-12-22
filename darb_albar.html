@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>درب البر — تجربة قيادة</title>
+<style>
+:root{--ink:#f7f2e8;--muted:#b7c0b0;--gold:#f4c66a}
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#111912;color:var(--ink);font-family:Tahoma,Arial,sans-serif}
+#game{position:fixed;inset:0;width:100%;height:100%;display:block}
+.hud{position:fixed;inset:0;pointer-events:none;padding:16px;display:flex;flex-direction:column;justify-content:space-between}
+.top{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
+.brand,.stats,.hint{background:linear-gradient(135deg,#101a15dd,#18241bd9);border:1px solid #ffffff22;backdrop-filter:blur(10px);border-radius:18px;box-shadow:0 10px 35px #0005}
+.brand{padding:12px 16px}.brand b{display:block;font-size:clamp(17px,3vw,24px);letter-spacing:.3px}.brand small{color:#c4cdbd;font-size:11px}
+.stats{display:flex;gap:15px;padding:10px 15px}.stat{text-align:center;min-width:55px}.stat small{display:block;color:#b8c3b6;font-size:10px}.stat strong{font-size:18px;color:#fff}
+.bottom{display:flex;justify-content:space-between;align-items:end;gap:12px}
+.hint{padding:10px 14px;color:#dce4d7;font-size:12px;max-width:240px;line-height:1.6}
+.controls{display:flex;gap:10px;pointer-events:auto;direction:ltr}
+.ctrl{width:64px;height:64px;border-radius:20px;border:1px solid #ffffff40;background:#17251dcc;color:white;font-size:25px;box-shadow:0 7px 20px #0005;touch-action:none}
+.ctrl:active,.ctrl.on{background:#c58d3d;color:#16140f;transform:scale(.96)}
+#start{position:fixed;inset:0;display:grid;place-items:center;background:linear-gradient(#101a15a8,#0a100dcc);z-index:5}
+.panel{width:min(90vw,470px);padding:28px;border-radius:28px;text-align:center;background:linear-gradient(145deg,#1e2b20f5,#101913f5);border:1px solid #ffffff2b;box-shadow:0 25px 90px #0009}
+.panel .eyebrow{color:var(--gold);font-size:11px;letter-spacing:3px}.panel h1{font-size:clamp(32px,8vw,52px);margin:10px 0 6px}.panel p{color:#c5cfbf;line-height:1.8;font-size:14px}
+#go{border:0;border-radius:15px;background:linear-gradient(135deg,#f1c46b,#b87931);color:#1a170f;padding:15px 30px;font-weight:bold;font-size:17px;box-shadow:0 8px 25px #d99b3b44}
+#go:active{transform:scale(.97)}
+#toast{position:fixed;top:22%;left:50%;transform:translate(-50%,-50%);font-size:clamp(22px,5vw,40px);font-weight:bold;text-shadow:0 4px 20px #000;opacity:0;transition:opacity .3s;pointer-events:none;white-space:nowrap}
+@media(max-width:600px){.stats{gap:8px;padding:9px}.stat{min-width:42px}.hint{font-size:10px;max-width:155px}.ctrl{width:58px;height:58px}.hud{padding:10px}}
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div class="hud">
+ <div class="top">
+  <div class="brand"><b>دَرْب البَرّ</b><small>RURAL DRIVE • تجربة قيادة حرة</small></div>
+  <div class="stats">
+   <div class="stat"><small>السرعة</small><strong id="speed">0</strong></div>
+   <div class="stat"><small>المسافة</small><strong id="dist">0.0</strong></div>
+   <div class="stat"><small>النقاط</small><strong id="score">0</strong></div>
+  </div>
+ </div>
+ <div class="bottom">
+  <div class="hint">W / ↑ تسارع · S / ↓ فرامل<br>A D أو الأسهم للتوجيه<br>على الجوال استخدم الأزرار</div>
+  <div class="controls">
+   <button class="ctrl" id="left" aria-label="يسار">◀</button>
+   <button class="ctrl" id="brake" aria-label="فرامل">▼</button>
+   <button class="ctrl" id="right" aria-label="يمين">▶</button>
+   <button class="ctrl" id="gas" aria-label="دعس">▲</button>
+  </div>
+ </div>
+</div>
+<div id="toast">يا سلام!</div>
+<div id="start"><div class="panel">
+ <div class="eyebrow">OPEN ROAD • NO LIMITS</div>
+ <h1>دَرْب البَرّ</h1>
+ <p>خذ خطّك وسط البر… طريق ريفي طويل، غبار خفيف، نخيل وأشجار، وسيارة تستجيب معك.<br>اهرب من السيارات واجمع المسافة — وخلّ عينك على الطريق.</p>
+ <button id="go">ابدأ القيادة</button>
+ <p style="font-size:11px;margin:18px 0 0;color:#879487">أفضل تجربة: افتح اللعبة بوضع ملء الشاشة</p>
+ </div></div>
+<script>
+(()=>{
+const c=document.getElementById('game'),ctx=c.getContext('2d');
+const $=id=>document.getElementById(id);
+let W=0,H=0,dpr=1,roadX=0,roadW=0,playerX=0,speed=0,distance=0,score=0,started=false,crashed=false,last=0,shake=0,curve=0,curveTarget=0,spawn=0,objects=[],dust=[],keys={};
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+function resize(){dpr=Math.min(devicePixelRatio||1,2);W=innerWidth;H=innerHeight;c.width=W*dpr;c.height=H*dpr;c.style.width=W+'px';c.style.height=H+'px';ctx.setTransform(dpr,0,0,dpr,0,0);roadW=Math.min(W*.66,620);roadX=W/2;playerX=0}
+addEventListener('resize',resize);resize();
+function button(id,key){const b=$(id);b.addEventListener('pointerdown',e=>{e.preventDefault();keys[key]=true;b.classList.add('on');b.setPointerCapture(e.pointerId)});['pointerup','pointercancel','lostpointercapture'].forEach(ev=>b.addEventListener(ev,()=>{keys[key]=false;b.classList.remove('on')}))}
+button('left','left');button('right','right');button('gas','gas');button('brake','brake');
+addEventListener('keydown',e=>{let k=e.key.toLowerCase();if(['arrowup','w'].includes(k))keys.gas=true;if(['arrowdown','s'].includes(k))keys.brake=true;if(['arrowleft','a'].includes(k))keys.left=true;if(['arrowright','d'].includes(k))keys.right=true});
+addEventListener('keyup',e=>{let k=e.key.toLowerCase();if(['arrowup','w'].includes(k))keys.gas=false;if(['arrowdown','s'].includes(k))keys.brake=false;if(['arrowleft','a'].includes(k))keys.left=false;if(['arrowright','d'].includes(k))keys.right=false});
+function poly(points,fill){ctx.fillStyle=fill;ctx.beginPath();ctx.moveTo(...points[0]);for(let p of points.slice(1))ctx.lineTo(...p);ctx.closePath();ctx.fill()}
+function tree(x,y,s,palm=false){ctx.save();ctx.translate(x,y);ctx.scale(s,s);ctx.fillStyle='#463b2a';ctx.fillRect(-3,-24,6,26);if(palm){ctx.strokeStyle='#294a2e';ctx.lineWidth=5;for(let i=0;i<7;i++){ctx.beginPath();ctx.moveTo(0,-24);ctx.quadraticCurveTo(Math.cos(i/6*Math.PI*2)*25,-55,Math.cos(i/6*Math.PI*2)*40,-35+Math.sin(i/6*Math.PI*2)*10);ctx.stroke()}}else{ctx.fillStyle='#294b31';ctx.beginPath();ctx.arc(0,-34,20,0,Math.PI*2);ctx.fill();ctx.fillStyle='#3e623b';ctx.beginPath();ctx.arc(-9,-40,11,0,Math.PI*2);ctx.fill()}ctx.restore()}
+function roadAt(y){let t=y/H;return roadX+Math.sin(distance*.003+t*2.2)*W*.075+curve*(1-t)*W*.09}
+function drawCar(x,y,w,h,color,player=false){ctx.save();ctx.translate(x,y);ctx.fillStyle='#0007';ctx.beginPath();ctx.ellipse(0,h*.48,w*.68,h*.18,0,0,Math.PI*2);ctx.fill();ctx.fillStyle='#161a19';ctx.fillRect(-w*.55,-h*.25,w*.16,h*.42);ctx.fillRect(w*.39,-h*.25,w*.16,h*.42);ctx.fillStyle=color;ctx.beginPath();ctx.moveTo(-w*.5,h*.42);ctx.lineTo(-w*.43,-h*.22);ctx.quadraticCurveTo(-w*.4,-h*.48,-w*.2,-h*.5);ctx.lineTo(w*.2,-h*.5);ctx.quadraticCurveTo(w*.4,-h*.48,w*.43,-h*.22);ctx.lineTo(w*.5,h*.42);ctx.quadraticCurveTo(0,h*.55,-w*.5,h*.42);ctx.fill();ctx.fillStyle=player?'#9fc5ca':'#8da4a0';ctx.beginPath();ctx.moveTo(-w*.32,-h*.18);ctx.lineTo(-w*.2,-h*.4);ctx.lineTo(w*.2,-h*.4);ctx.lineTo(w*.32,-h*.18);ctx.closePath();ctx.fill();ctx.fillStyle='#f9e3a1';ctx.fillRect(-w*.4,h*.27,w*.16,h*.07);ctx.fillRect(w*.24,h*.27,w*.16,h*.07);ctx.restore()}
+function scenery(dt){let sky=ctx.createLinearGradient(0,0,0,H*.6);sky.addColorStop(0,'#8db6bd');sky.addColorStop(.65,'#d8c49a');sky.addColorStop(1,'#e5c58e');ctx.fillStyle=sky;ctx.fillRect(0,0,W,H);
+let sun=ctx.createRadialGradient(W*.77,H*.16,3,W*.77,H*.16,100);sun.addColorStop(0,'#fff3c7aa');sun.addColorStop(1,'#fff3c700');ctx.fillStyle=sun;ctx.fillRect(0,0,W,H*.5);
+poly([[0,H*.43],[W*.14,H*.32],[W*.27,H*.4],[W*.44,H*.29],[W*.6,H*.39],[W*.8,H*.31],[W,H*.4],[W,H],[0,H]],'#8e9868');
+poly([[0,H*.53],[W*.2,H*.43],[W*.39,H*.5],[W*.62,H*.42],[W*.81,H*.49],[W,H*.42],[W,H],[0,H]],'#a7a06c');
+ctx.fillStyle='#b3a16f';ctx.fillRect(0,H*.5,W,H*.5);
+for(let i=0;i<50;i++){let y=((i*83+distance*.8)%(H+100))-50,x=(i*197%W);ctx.fillStyle=i%3?'#786b4a55':'#d7c28a66';ctx.fillRect(x,y,2+(i%4),1)}
+// distant roadside trees
+for(let side of [-1,1])for(let i=0;i<11;i++){let y=((i*95+distance*1.7)%(H+100))-50;let t=y/H;let center=roadAt(y),edge=roadW*(.5+.4*t);let x=center+side*(edge+45+Math.sin(i*4)*35);tree(x,y,0.35+t*.75,i%4===0)}
+}
+function drawRoad(){let top=H*.36,bottom=H*1.12;let x1=roadAt(top),x2=roadAt(bottom);let w1=roadW*.45,w2=roadW*.72;
+poly([[x1-w1,top],[x1+w1,top],[x2+w2,bottom],[x2-w2,bottom]],'#514c43');
+poly([[x1-w1-9,top],[x1-w1,top],[x2-w2,bottom],[x2-w2-18,bottom]],'#d7c28a');poly([[x1+w1,top],[x1+w1+9,top],[x2+w2+18,bottom],[x2+w2,bottom]],'#d7c28a');
+ctx.strokeStyle='#d8c9a0';ctx.lineWidth=3;ctx.setLineDash([28,28]);ctx.lineDashOffset=-distance*1.2;ctx.beginPath();ctx.moveTo(x1,top);ctx.lineTo(x2,bottom);ctx.stroke();ctx.setLineDash([]);
+for(let side of [-1,1]){ctx.strokeStyle='#f1e3c1';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(x1+side*w1*.92,top);ctx.lineTo(x2+side*w2*.92,bottom);ctx.stroke()}
+}
+function spawnCar(){let lane=(Math.random()-.5)*.95;objects.push({z:0,lane,color:['#b7b9b3','#9e583b','#3e5d6d','#c9a34d'][Math.floor(Math.random()*4)]})}
+function update(dt){if(!started||crashed)return;
+let accel=keys.gas?330:0,brake=keys.brake?520:0;speed=clamp(speed+(accel-brake-75)*dt,0,220);
+let steer=(keys.right?1:0)-(keys.left?1:0);playerX=clamp(playerX+steer*dt*(1.3+speed/75),-1.25,1.25);
+distance+=speed*dt*.007;score=Math.floor(distance*10);
+curveTarget=Math.sin(distance*.14)*.7;curve+=(curveTarget-curve)*dt*.6;
+spawn-=dt;if(spawn<=0&&speed>35){spawn=1.2+Math.random()*1.2;spawnCar()}
+for(let o of objects)o.z+=dt*(.22+speed/270);objects=objects.filter(o=>o.z<1.3);
+for(let o of objects){if(o.z>.78&&o.z<.94&&Math.abs(o.lane-playerX)<.28){crashed=true;speed=0;toast('اصطدام! اضغط إعادة المحاولة');$('go').textContent='إعادة المحاولة';$('start').style.display='grid'}}
+if(Math.abs(playerX)>1.02){speed=Math.max(0,speed-180*dt);if(Math.random()<.4)dust.push({x:W/2+playerX*roadW*.55,y:H*.85,life:1})}
+dust.forEach(p=>{p.life-=dt;p.y-=dt*35});dust=dust.filter(p=>p.life>0);
+$('speed').textContent=Math.round(speed);$('dist').textContent=distance.toFixed(1);$('score').textContent=score;
+}
+function render(){ctx.save();if(shake>0){ctx.translate((Math.random()-.5)*shake,(Math.random()-.5)*shake);shake*=.9}scenery(0);drawRoad();
+for(let o of objects){let y=H*.36+o.z*H*.7,t=o.z,x=roadAt(y)+o.lane*roadW*(.3+t*.2),w=18+t*42,h=32+t*70;drawCar(x,y,w,h,o.color)}
+let px=roadAt(H*.92)+playerX*roadW*.43;drawCar(px,H*.84,Math.min(70,W*.13),Math.min(115,H*.19),'#c65c36',true);
+for(let p of dust){ctx.fillStyle=`rgba(220,190,130,${p.life*.25})`;ctx.beginPath();ctx.arc(p.x+(1-p.life)*15,p.y,10+(1-p.life)*20,0,7);ctx.fill()}
+ctx.restore();requestAnimationFrame(render)}
+let toastTimer;function toast(t){$('toast').textContent=t;$('toast').style.opacity=1;clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').style.opacity=0,1800)}
+$('go').onclick=()=>{if(crashed){objects=[];distance=0;score=0;playerX=0;crashed=false;speed=0}$('start').style.display='none';started=true;toast('يلا… امسك الخط!')};
+let prev=performance.now();function loop(now){let dt=Math.min((now-prev)/1000,.04);prev=now;update(dt);requestAnimationFrame(loop)}requestAnimationFrame(loop);render();
+})();
+</script>
+</body>
+</html>
